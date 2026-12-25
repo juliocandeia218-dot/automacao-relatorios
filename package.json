@@ -1,0 +1,26 @@
+{
+  "name": "automacao-relatorios",
+  "version": "1.0.0",
+  "description": "repositorio para criação e treeino de automações de relatorios",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/juliocandeia218-dot/automacao-relatorios.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/juliocandeia218-dot/automacao-relatorios/issues"
+  },
+  "homepage": "https://github.com/juliocandeia218-dot/automacao-relatorios#readme",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
+    "xlsx": "^0.18.5"
+  }
+}
