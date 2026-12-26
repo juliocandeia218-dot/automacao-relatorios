@@ -1,121 +1,136 @@
 const ExcelJS = require('exceljs');
+const fs = require('fs');
 const path = require('path');
 
-async function gerarPainelExcel(dados, caminhoSaida, metaTmo = 430) {
+function aplicarStatus(cell, valor) {
+  cell.alignment = { horizontal: 'center', vertical: 'middle' };
+  cell.font = { bold: true };
+  if (valor === 'Bateu' || valor === 'OK') {
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2EFDA' } };
+    cell.font = { bold: true, color: { argb: 'FF274E13' } };
+  } else if (valor === 'Fora' || valor === 'Alinhar') {
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE4D6' } };
+    cell.font = { bold: true, color: { argb: 'FF9C0006' } };
+  }
+}
+
+async function gerarPainelExcel(dadosOperacional, caminhoSaida, metaTmo = 430) {
+  const dir = path.dirname(caminhoSaida);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('TMO', {
-    views: [{ showGridLines: false }],
+  workbook.creator = 'Automação Operacional';
+  workbook.created = new Date();
+
+  // ================= ABA 1: OPERACIONAL =================
+  const wsOp = workbook.addWorksheet('Operacional', {
+    views: [{ state: 'frozen', ySplit: 2 }],
   });
 
-  // Largura das colunas
-  sheet.columns = [
-    { key: 'matricula', width: 14 },
-    { key: 'nome', width: 38 },
-    { key: 'tmo', width: 14 },
-    { key: 'metaTmo', width: 12 },
-    { key: 'desvioTmo', width: 12 },
-    { key: 'statusTmo', width: 14 },
-    { key: 'pausaTotal', width: 14 },
-    { key: 'tempoLogadoSemHE', width: 18 },
+  wsOp.mergeCells('A1:P1');
+  const titulo = wsOp.getCell('A1');
+  titulo.value = `PAINEL OPERACIONAL — TMO (≤${metaTmo}s) | RECHAMADA 168h (<22%) | TEMPO LOGADO (≥06:20:00) | PAUSA TOTAL (≤00:50:00) | NR-17 (≤00:40:00)`;
+  titulo.font = { bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+  titulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
+  titulo.alignment = { horizontal: 'center', vertical: 'middle' };
+  wsOp.getRow(1).height = 28;
+
+  const headersOp = [
+    'Matrícula',
+    'Colaborador',
+    'TMO',
+    'Meta TMO',
+    'Desvio TMO',
+    'Status TMO',
+    '% Rech. 168h',
+    'Status Rech.',
+    'Tempo Logado S/ HE',
+    'Status Logado',
+    'Pausa Total',
+    'Status Pausa',
+    'Pausa NR-17',
+    'Status NR-17',
+    'Desvio Fora NR-17',
+    'Alinhamento Pausa',
   ];
 
-  // Cabeçalho principal (A1:H2)
-  sheet.mergeCells('A1:H2');
-  const titulo = sheet.getCell('A1');
-  titulo.value = 'PAINEL DE INDICADORES OPERACIONAIS — TMO';
-  titulo.font = { name: 'Calibri', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
-  titulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B365D' } };
-  titulo.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-
-  // Cards de resumo (Linha 4 = Título / Linha 5 = Valor)
-  const comTmo = dados.filter((d) => d.tmo > 0);
-  const mediaEquipe = comTmo.length
-    ? Math.round(comTmo.reduce((acc, d) => acc + d.tmo, 0) / comTmo.length)
-    : 0;
-  const bateram = comTmo.filter((d) => d.tmo <= metaTmo).length;
-  const fora = comTmo.filter((d) => d.tmo > metaTmo).length;
-
-  const cards = [
-    { col: 'A', label: 'ATENDENTES', value: dados.length, bg: 'FFF1F5F9', fg: 'FF1B365D' },
-    { col: 'C', label: 'META TMO', value: metaTmo, bg: 'FFEBF4FF', fg: 'FF1B365D' },
-    { col: 'D', label: 'MÉDIA EQUIPE', value: mediaEquipe, bg: 'FFF1F5F9', fg: 'FF1B365D' },
-    { col: 'E', label: 'BATERAM META', value: bateram, bg: 'FFDCFCE7', fg: 'FF166534' },
-    { col: 'F', label: 'FORA DA META', value: fora, bg: 'FFFEE2E2', fg: 'FF991B1B' },
-  ];
-
-  cards.forEach(({ col, label, value, bg, fg }) => {
-    const lbl = sheet.getCell(`${col}4`);
-    lbl.value = label;
-    lbl.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF4A5568' } };
-    lbl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
-    lbl.alignment = { horizontal: 'center', vertical: 'middle' };
-
-    const val = sheet.getCell(`${col}5`);
-    val.value = value;
-    val.font = { name: 'Calibri', size: 14, bold: true, color: { argb: fg } };
-    val.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
-    val.alignment = { horizontal: 'center', vertical: 'middle' };
-  });
-
-  // Cabeçalho da tabela (Linha 7)
-  const headers = [
-    'MATRÍCULA',
-    'COLABORADOR',
-    'TMO REAL',
-    'META',
-    'DESVIO',
-    'STATUS',
-    'PAUSA TOTAL',
-    'LOGADO S/ HE',
-  ];
-  const headerRow = sheet.getRow(7);
-  headers.forEach((h, i) => {
-    const cell = headerRow.getCell(i + 1);
-    cell.value = h;
-    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B365D' } };
+  const headerRow = wsOp.addRow(headersOp);
+  headerRow.height = 24;
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5597' } };
     cell.alignment = { horizontal: 'center', vertical: 'middle' };
   });
-  headerRow.height = 24;
 
-  // Dados (a partir da Linha 8)
-  dados.forEach((item, index) => {
-    const row = sheet.getRow(8 + index);
-    row.values = [
-      item.matricula,
-      item.nome,
-      item.tmo,
-      item.metaTmo,
-      item.desvioTmo === null ? '-' : item.desvioTmo,
-      item.statusTmo,
-      item.pausaTotal,
-      item.tempoLogadoSemHE,
-    ];
+  dadosOperacional.forEach((d) => {
+    const row = wsOp.addRow([
+      d.matricula,
+      d.nome,
+      d.tmo,
+      d.metaTmo,
+      d.desvioTmo,
+      d.statusTmo,
+      d.rechamadaPct,
+      d.statusRechamada,
+      d.tempoLogadoSemHE,
+      d.statusTempoLogado,
+      d.pausaTotal,
+      d.statusPausaTotal,
+      d.pausaNr17,
+      d.statusPausaNr17,
+      d.desvioPausa,
+      d.statusDesvioPausa,
+    ]);
 
-    const coresStatus = {
-      Bateu: { bg: 'FFDCFCE7', fg: 'FF166534' },
-      Fora: { bg: 'FFFEE2E2', fg: 'FF991B1B' },
-      'Sem TMO': { bg: 'FFF1F5F9', fg: 'FF64748B' },
-    }[item.statusTmo];
-
-    row.eachCell((cell, colNumber) => {
-      cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF2D3748' } };
-      cell.alignment = {
-        horizontal: colNumber === 2 ? 'left' : 'center',
-        vertical: 'middle',
-      };
-      cell.border = {
-        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      };
-
-      if (colNumber === 3 || colNumber === 6) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: coresStatus.bg } };
-        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: coresStatus.fg } };
-      }
+    row.getCell(7).numFmt = '0.00%';
+    [1, 3, 4, 5, 7, 9, 11, 13, 15].forEach((col) => {
+      row.getCell(col).alignment = { horizontal: 'center' };
     });
+
+    aplicarStatus(row.getCell(6), d.statusTmo);
+    aplicarStatus(row.getCell(8), d.statusRechamada);
+    aplicarStatus(row.getCell(10), d.statusTempoLogado);
+    aplicarStatus(row.getCell(12), d.statusPausaTotal);
+    aplicarStatus(row.getCell(14), d.statusPausaNr17);
+    aplicarStatus(row.getCell(16), d.statusDesvioPausa);
   });
 
-  await workbook.xlsx.writeFile(path.resolve(caminhoSaida));
+  wsOp.columns = [
+    { width: 12 }, { width: 38 }, { width: 9 }, { width: 10 }, { width: 11 },
+    { width: 12 }, { width: 13 }, { width: 13 }, { width: 18 }, { width: 14 },
+    { width: 13 }, { width: 13 }, { width: 13 }, { width: 13 }, { width: 17 },
+    { width: 17 },
+  ];
+
+  // ================= ABA 2: DASHBOARD QUALIDADE (ESTRUTURA) =================
+  const wsQual = workbook.addWorksheet('Dashboard Qualidade');
+  const hQual = wsQual.addRow([
+    'Matrícula', 'Colaborador', 'Desconexão', 'NPS', 'Transferência', 'Disponibilidade',
+  ]);
+  hQual.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5597' } };
+    cell.alignment = { horizontal: 'center' };
+  });
+  wsQual.columns = [
+    { width: 12 }, { width: 38 }, { width: 15 }, { width: 12 }, { width: 15 }, { width: 16 },
+  ];
+
+  // ================= ABA 3: ORBY (ESTRUTURA) =================
+  const wsOrby = workbook.addWorksheet('Orby');
+  const hOrby = wsOrby.addRow([
+    'Matrícula', 'Colaborador', 'Retenção', 'Roteiro Indevido', 'Aderência Agente de Contas', 'Não Finalizadas',
+  ]);
+  hOrby.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5597' } };
+    cell.alignment = { horizontal: 'center' };
+  });
+  wsOrby.columns = [
+    { width: 12 }, { width: 38 }, { width: 14 }, { width: 18 }, { width: 26 }, { width: 18 },
+  ];
+
+  await workbook.xlsx.writeFile(caminhoSaida);
   console.log(`Painel gerado com sucesso em: ${caminhoSaida}`);
 }
 
