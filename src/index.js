@@ -1,6 +1,7 @@
 require('dotenv').config();
+const { processarQualidade } = require('./etl/transformers/qualidade');
 const path = require('path');
-const { escolherSupervisor } = require('./collector/cliMenu');
+const { escolherSupervisor, escolherRelatorio } = require('./collector/cliMenu');
 const {
   carregarSupervisoresCache,
   iniciarSessao,
@@ -9,14 +10,25 @@ const {
   selecionarSupervisor,
   irParaHierarquiaEBaixarOperacional,
 } = require('./collector/operacionalCollector');
+const {
+  abrirDashboardQualidade,
+  selecionarSupervisorQualidade,
+  selecionarIndicadoresEExportarQualidade,
+} = require('./collector/qualidadeCollector');
 const { processarOperacional } = require('./etl/transformers/operacional');
 const { gerarPainelExcel } = require('./etl/loaders/excelReport');
 
 async function main() {
   const outputPainel = process.env.OUTPUT_PAINEL || './output/painel_executivo.xlsx';
+  const inputOperacionalPadrao = path.resolve(
+    process.env.INPUT_OPERACIONAL || './tmp/downloads/operacional.xlsx'
+  );
   const metaTmo = Number(process.env.META_TMO || 430);
 
-  // 1. Lê o cache e pergunta no terminal ANTES de abrir o Chrome
+  // 1. Pergunta QUAL relatório atualizar
+  const relatorioEscolhido = await escolherRelatorio();
+
+  // 2. Lê o cache e pergunta QUAL supervisor
   const supervisores = carregarSupervisoresCache();
   let escolha;
 
@@ -27,38 +39,57 @@ async function main() {
     escolha = { acao: 'atualizar' };
   }
 
-  // 2. Coleta no Orbi / Power BI (Playwright)
+  // 3. Abre o Chrome UMA única vez e executa apenas o módulo selecionado
   const { browser, page } = await iniciarSessao();
-  let caminhoPlanilhaBaixada = null;
+  let caminhoOperacional = null;
+  let caminhoQualidade = null;
 
   try {
-    await abrirRelatorioOperacional(page);
-
     if (escolha.acao === 'atualizar') {
+      await abrirRelatorioOperacional(page);
       await extrairListaSupervisores(page);
-      console.log('\n[LOG] Lista atualizada em tmp/supervisores.json! Rode novamente para escolher o supervisor e gerar o painel.');
+      console.log('\n[LOG] Lista atualizada em tmp/supervisores.json! Rode novamente para gerar o painel.');
       return;
     }
 
-    const ok = await selecionarSupervisor(page, escolha.nome);
-    if (!ok) {
-      throw new Error(`Não foi possível selecionar o supervisor: ${escolha.nome}`);
+    // --- Módulo Operacional ---
+    if (relatorioEscolhido === 'operacional' || relatorioEscolhido === 'todos') {
+      await abrirRelatorioOperacional(page);
+      const ok = await selecionarSupervisor(page, escolha.nome);
+      if (!ok) {
+        throw new Error(`Não foi possível selecionar o supervisor no Operacional: ${escolha.nome}`);
+      }
+      caminhoOperacional = await irParaHierarquiaEBaixarOperacional(page);
     }
 
-    caminhoPlanilhaBaixada = await irParaHierarquiaEBaixarOperacional(page);
+    // --- Módulo Dashboard Qualidade ---
+    if (relatorioEscolhido === 'qualidade' || relatorioEscolhido === 'todos') {
+      await abrirDashboardQualidade(page);
+      await selecionarSupervisorQualidade(page, escolha.nome);
+      caminhoQualidade = await selecionarIndicadoresEExportarQualidade(page);
+    }
   } finally {
     await browser.close();
     console.log('[LOG] Navegador encerrado.');
   }
 
-  // 3. ETL: Lê a planilha recém-baixada e atualiza o painel_executivo.xlsx
-  if (caminhoPlanilhaBaixada) {
-    console.log(`\n[LOG] Processando dados de: ${caminhoPlanilhaBaixada}`);
-    const dados = processarOperacional(caminhoPlanilhaBaixada, { tmo: metaTmo });
-    console.log(`[LOG] ${dados.length} operador(es) processado(s).`);
+  const arquivoOpParaLer = caminhoOperacional || inputOperacionalPadrao;
+  console.log(`\n[LOG] Processando dados do Operacional: ${arquivoOpParaLer}`);
+  const dadosOperacional = processarOperacional(arquivoOpParaLer, { tmo: metaTmo });
 
-    await gerarPainelExcel(dados, path.resolve(outputPainel), metaTmo);
+  const inputQualidadePadrao = path.resolve('./tmp/downloads/qualidade.xlsx');
+  const arquivoQualParaLer = caminhoQualidade || inputQualidadePadrao;
+  let dadosQualidade = [];
+  if (require('fs').existsSync(arquivoQualParaLer)) {
+    console.log(`[LOG] Processando dados de Qualidade: ${arquivoQualParaLer}`);
+    dadosQualidade = processarQualidade(arquivoQualParaLer, dadosOperacional, {
+      desconexao: 0.012,
+      nps: 0.43,
+      transferencia: 0.80,
+    });
   }
+
+  await gerarPainelExcel(dadosOperacional, path.resolve(outputPainel), metaTmo);
 }
 
 main().catch((err) => {

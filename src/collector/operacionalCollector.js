@@ -113,24 +113,23 @@ async function extrairListaSupervisores(page) {
   console.log('[LOG] Abrindo dropdown de Supervisor para atualizar o cache...');
   await abrirDropdownSupervisor(pbiFrame);
 
-  // Pega apenas o popup que está VISÍVEL agora (o que acabou de abrir)
   const popup = pbiFrame.locator('div.slicer-dropdown-popup:visible').last();
   await popup.waitFor({ state: 'visible', timeout: 10000 });
 
-  // Move o mouse para dentro do popup para garantir que o scroll da rodinha atue nele
+  // Posiciona o mouse no centro da lista (não no campo de pesquisa)
   const box = await popup.boundingBox();
   if (box) {
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height * 0.65, box.height - 20));
   }
 
   const supervisoresSet = new Set();
   const regexIgnorar = /^(selecionar tudo|select all|todos|\(em branco\)|\(blank\)|atendidas|tmo|pausa|tempo disponível|rechamada)/i;
 
-  let tentativasSemNovidade = 0;
+  let ultimoTotal = 0;
+  let rodadasSemNovidade = 0;
 
-  for (let tentativa = 0; tentativa < 80; tentativa++) {
-    const tamanhoAntes = supervisoresSet.size;
-
+  for (let tentativa = 0; tentativa < 200; tentativa++) {
+    // 1. Coleta todos os nomes visíveis agora
     const nomesVisiveis = await popup.evaluate((el) => {
       const spans = Array.from(el.querySelectorAll('div.slicerItemContainer span.slicerText'));
       return spans.map((s) => (s.getAttribute('title') || s.textContent || '').trim());
@@ -142,30 +141,42 @@ async function extrairListaSupervisores(page) {
         !regexIgnorar.test(nome) &&
         !nome.includes('%') &&
         nome.length > 3 &&
-        // Evita texto duplicado do Power BI tipo "TMOTMO"
         nome !== nome.slice(0, nome.length / 2).repeat(2)
       ) {
         supervisoresSet.add(nome);
       }
     });
 
-    if (supervisoresSet.size === tamanhoAntes) {
-      tentativasSemNovidade++;
+    if (supervisoresSet.size > ultimoTotal) {
+      ultimoTotal = supervisoresSet.size;
+      rodadasSemNovidade = 0;
     } else {
-      tentativasSemNovidade = 0;
+      rodadasSemNovidade++;
     }
 
-    // Só para quando rolar 8 vezes seguidas sem aparecer nenhum nome novo
-    if (tentativasSemNovidade >= 8) break;
+    // Só para quando ficar 10 rolagens seguidas sem aparecer nenhum nome novo
+    if (rodadasSemNovidade >= 10) {
+      break;
+    }
 
-    // Rola com a rodinha do mouse sobre o popup E também força scrollTop caso exista
-    await page.mouse.wheel(0, 350);
-    await popup.evaluate((el) => {
-      const scroll = el.querySelector('.scrollRegion, .scroll-wrapper, [class*="scroll"]');
-      if (scroll) scroll.scrollTop += 350;
-    }).catch(() => {});
+    // 2. Encontra o elemento que REALMENTE tem barra de rolagem (scrollHeight > clientHeight)
+    const rolou = await popup.evaluate((el) => {
+      const candidatos = [el, ...el.querySelectorAll('*')];
+      const scrollavel = candidatos.find((node) => node.scrollHeight > node.clientHeight + 5);
+      if (scrollavel) {
+        const antes = scrollavel.scrollTop;
+        scrollavel.scrollTop += 120;
+        return scrollavel.scrollTop > antes;
+      }
+      return false;
+    });
 
-    await page.waitForTimeout(350);
+    // 3. Fallback: se não conseguiu mover via scrollTop, usa a rodinha do mouse devagar (120px)
+    if (!rolou) {
+      await page.mouse.wheel(0, 120);
+    }
+
+    await page.waitForTimeout(250);
   }
 
   const supervisores = Array.from(supervisoresSet).sort((a, b) => a.localeCompare(b, 'pt-BR'));
