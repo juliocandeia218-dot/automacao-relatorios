@@ -14,7 +14,12 @@ function aplicarStatus(cell, valor) {
   }
 }
 
-async function gerarPainelExcel(dadosOperacional, caminhoSaida, metaTmo = 430) {
+async function gerarPainelExcel(
+  dadosOperacional,
+  caminhoSaida,
+  metaTmo = 430,
+  dadosQualidade = []
+) {
   const dir = path.dirname(caminhoSaida);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
@@ -27,9 +32,9 @@ async function gerarPainelExcel(dadosOperacional, caminhoSaida, metaTmo = 430) {
     views: [{ state: 'frozen', ySplit: 2 }],
   });
 
-  wsOp.mergeCells('A1:P1');
+  wsOp.mergeCells('A1:R1');
   const titulo = wsOp.getCell('A1');
-  titulo.value = `PAINEL OPERACIONAL — TMO (≤${metaTmo}s) | RECHAMADA 168h (<22%) | TEMPO LOGADO (≥06:20:00) | PAUSA TOTAL (≤00:50:00) | NR-17 (≤00:40:00)`;
+  titulo.value = `PAINEL OPERACIONAL — TMO (≤${metaTmo}s) | RECH. 168h (<22%) | DISP. (≥94%) | LOGADO (≥06:20:00) | PAUSA (≤00:50:00) | NR-17 (≤00:40:00)`;
   titulo.font = { bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
   titulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
   titulo.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -44,6 +49,8 @@ async function gerarPainelExcel(dadosOperacional, caminhoSaida, metaTmo = 430) {
     'Status TMO',
     '% Rech. 168h',
     'Status Rech.',
+    '% Disp.',
+    'Status Disp.',
     'Tempo Logado S/ HE',
     'Status Logado',
     'Pausa Total',
@@ -72,6 +79,8 @@ async function gerarPainelExcel(dadosOperacional, caminhoSaida, metaTmo = 430) {
       d.statusTmo,
       d.rechamadaPct,
       d.statusRechamada,
+      d.disponibilidadePct,
+      d.statusDisponibilidade,
       d.tempoLogadoSemHE,
       d.statusTempoLogado,
       d.pausaTotal,
@@ -83,40 +92,96 @@ async function gerarPainelExcel(dadosOperacional, caminhoSaida, metaTmo = 430) {
     ]);
 
     row.getCell(7).numFmt = '0.00%';
-    [1, 3, 4, 5, 7, 9, 11, 13, 15].forEach((col) => {
+    row.getCell(9).numFmt = '0.00%';
+
+    [1, 3, 4, 5, 7, 9, 11, 13, 15, 17].forEach((col) => {
       row.getCell(col).alignment = { horizontal: 'center' };
     });
 
     aplicarStatus(row.getCell(6), d.statusTmo);
     aplicarStatus(row.getCell(8), d.statusRechamada);
-    aplicarStatus(row.getCell(10), d.statusTempoLogado);
-    aplicarStatus(row.getCell(12), d.statusPausaTotal);
-    aplicarStatus(row.getCell(14), d.statusPausaNr17);
-    aplicarStatus(row.getCell(16), d.statusDesvioPausa);
+    aplicarStatus(row.getCell(10), d.statusDisponibilidade);
+    aplicarStatus(row.getCell(12), d.statusTempoLogado);
+    aplicarStatus(row.getCell(14), d.statusPausaTotal);
+    aplicarStatus(row.getCell(16), d.statusPausaNr17);
+    aplicarStatus(row.getCell(18), d.statusDesvioPausa);
   });
 
   wsOp.columns = [
     { width: 12 }, { width: 38 }, { width: 9 }, { width: 10 }, { width: 11 },
-    { width: 12 }, { width: 13 }, { width: 13 }, { width: 18 }, { width: 14 },
-    { width: 13 }, { width: 13 }, { width: 13 }, { width: 13 }, { width: 17 },
-    { width: 17 },
+    { width: 12 }, { width: 13 }, { width: 13 }, { width: 11 }, { width: 13 },
+    { width: 18 }, { width: 14 }, { width: 13 }, { width: 13 }, { width: 13 },
+    { width: 13 }, { width: 17 }, { width: 17 },
   ];
 
-  // ================= ABA 2: DASHBOARD QUALIDADE (ESTRUTURA) =================
-  const wsQual = workbook.addWorksheet('Dashboard Qualidade');
+  // ================= ABA 2: DASHBOARD QUALIDADE =================
+  const wsQual = workbook.addWorksheet('Dashboard Qualidade', {
+    views: [{ state: 'frozen', ySplit: 2 }],
+  });
+
+  wsQual.mergeCells('A1:K1');
+  const tituloQual = wsQual.getCell('A1');
+  tituloQual.value =
+    'DASHBOARD QUALIDADE — DESCONEXÃO (≤1,20%) | NPS (≥43,00%) | TRANSFERÊNCIA (≥80,00%)';
+  tituloQual.font = { bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+  tituloQual.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
+  tituloQual.alignment = { horizontal: 'center', vertical: 'middle' };
+  wsQual.getRow(1).height = 28;
+
   const hQual = wsQual.addRow([
-    'Matrícula', 'Colaborador', 'Desconexão', 'NPS', 'Transferência', 'Disponibilidade',
+    'Matrícula',
+    'Colaborador',
+    'Desconexão',
+    'Meta Desc.',
+    'Status Desc.',
+    'NPS',
+    'Meta NPS',
+    'Status NPS',
+    'Transferência',
+    'Meta Transf.',
+    'Status Transf.',
   ]);
+  hQual.height = 24;
   hQual.eachCell((cell) => {
     cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5597' } };
-    cell.alignment = { horizontal: 'center' };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
   });
+
+  dadosQualidade.forEach((q) => {
+    const row = wsQual.addRow([
+      q.matricula,
+      q.nome,
+      q.desconexaoPct,
+      q.metaDesconexao,
+      q.statusDesconexao,
+      q.npsPct,
+      q.metaNps,
+      q.statusNps,
+      q.transferenciaPct,
+      q.metaTransferencia,
+      q.statusTransferencia,
+    ]);
+
+    [3, 4, 6, 7, 9, 10].forEach((col) => {
+      row.getCell(col).numFmt = '0.00%';
+    });
+    [1, 3, 4, 6, 7, 9, 10].forEach((col) => {
+      row.getCell(col).alignment = { horizontal: 'center' };
+    });
+
+    aplicarStatus(row.getCell(5), q.statusDesconexao);
+    aplicarStatus(row.getCell(8), q.statusNps);
+    aplicarStatus(row.getCell(11), q.statusTransferencia);
+  });
+
   wsQual.columns = [
-    { width: 12 }, { width: 38 }, { width: 15 }, { width: 12 }, { width: 15 }, { width: 16 },
+    { width: 12 }, { width: 38 }, { width: 13 }, { width: 12 }, { width: 14 },
+    { width: 11 }, { width: 11 }, { width: 13 }, { width: 14 }, { width: 13 },
+    { width: 14 },
   ];
 
-  // ================= ABA 3: ORBY (ESTRUTURA) =================
+  // ================= ABA 3: ORBY =================
   const wsOrby = workbook.addWorksheet('Orby');
   const hOrby = wsOrby.addRow([
     'Matrícula', 'Colaborador', 'Retenção', 'Roteiro Indevido', 'Aderência Agente de Contas', 'Não Finalizadas',

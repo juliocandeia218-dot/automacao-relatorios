@@ -24,6 +24,7 @@ function segundosParaHora(seg) {
 function processarOperacional(caminhoArquivo, metas = {}) {
   const metaTmo = metas.tmo ?? 430;
   const metaRechamada = metas.rechamada ?? 0.22; // 22%
+  const metaDisponibilidade = metas.disponibilidade ?? 0.94; // 94%
   const metaTempoLogadoSeg = metas.tempoLogadoSeg ?? horaParaSegundos('06:20:00');
   const metaPausaTotalSeg = metas.pausaTotalSeg ?? horaParaSegundos('00:50:00');
   const metaPausaNr17Seg = metas.pausaNr17Seg ?? horaParaSegundos('00:40:00');
@@ -74,11 +75,19 @@ function processarOperacional(caminhoArquivo, metas = {}) {
       const statusPausaNr17 = pausaNr17Seg <= metaPausaNr17Seg ? 'Bateu' : 'Fora';
 
       // 6. Desvio de Pausa (Fora NR-17) e Alinhamento
-      // Só sinaliza "Alinhar" quem ultrapassou a Pausa Total OU a NR-17
       const desvioPausaSeg = Math.max(0, pausaTotalSeg - pausaNr17Seg);
       const ultrapassouPausa =
         pausaTotalSeg > metaPausaTotalSeg || pausaNr17Seg > metaPausaNr17Seg;
       const statusDesvioPausa = ultrapassouPausa ? 'Alinhar' : 'OK';
+
+      // 7. % Disponibilidade 901 (>= 94%)
+      const disponibilidadePct = Number(row['% Disponibilidade 901'] || 0);
+      const statusDisponibilidade =
+        disponibilidadePct === 0
+          ? 'Sem dados'
+          : disponibilidadePct >= metaDisponibilidade
+          ? 'Bateu'
+          : 'Fora';
 
       return {
         matricula,
@@ -89,6 +98,8 @@ function processarOperacional(caminhoArquivo, metas = {}) {
         statusTmo,
         rechamadaPct,
         statusRechamada,
+        disponibilidadePct,
+        statusDisponibilidade,
         tempoLogadoSemHE: segundosParaHora(tempoLogadoSeg),
         statusTempoLogado,
         pausaTotal: segundosParaHora(pausaTotalSeg),

@@ -42,5 +42,22 @@ async function escolherSupervisor(supervisores) {
     console.log('Opção inválida. Tente novamente.\n');
   }
 }
+async function escolherRelatorio() {
+  console.log('\n======================================================');
+  console.log('   QUAL RELATÓRIO VOCÊ DESEJA ATUALIZAR?');
+  console.log('======================================================');
+  console.log('  [1] Operacional (TMO, Rechamada, Disp., Pausas, Logado)');
+  console.log('  [2] Dashboard Qualidade (NPS, Transf., Desconexão)');
+  console.log('  [3] TODOS os relatórios');
+  console.log('======================================================\n');
 
-module.exports = { escolherSupervisor };
+  while (true) {
+    const escolha = await perguntar('Digite a opção desejada (1, 2 ou 3): ');
+    if (escolha === '1') return 'operacional';
+    if (escolha === '2') return 'qualidade';
+    if (escolha === '3') return 'todos';
+    console.log('Opção inválida. Digite 1, 2 ou 3.\n');
+  }
+}
+
+module.exports = { escolherSupervisor, escolherRelatorio };
