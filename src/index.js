@@ -89,7 +89,10 @@ async function main() {
     });
   }
 
-  await gerarPainelExcel(dadosOperacional, path.resolve(outputPainel), metaTmo);
+  await gerarPainelExcel(dadosOperacional, path.resolve(outputPainel), metaTmo, dadosQualidade);
+  console.log('[LOG] Finalizando gravação e formatação do painel...');
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  console.log(`[LOG] Tudo pronto! Pode abrir: ${path.resolve(outputPainel)}`);
 }
 
 main().catch((err) => {
