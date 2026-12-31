@@ -48,15 +48,19 @@ async function escolherRelatorio() {
   console.log('======================================================');
   console.log('  [1] Operacional (TMO, Rechamada, Disp., Pausas, Logado)');
   console.log('  [2] Dashboard Qualidade (NPS, Transf., Desconexão)');
-  console.log('  [3] TODOS os relatórios');
+  console.log('  [3] Orbi - Retenção');
+  console.log('  [4] Orbi - Roteiro Indevido');
+  console.log('  [5] TODOS os relatórios');
   console.log('======================================================\n');
 
   while (true) {
-    const escolha = await perguntar('Digite a opção desejada (1, 2 ou 3): ');
+    const escolha = await perguntar('Digite a opção desejada (1, 2, 3, 4 ou 5): ');
     if (escolha === '1') return 'operacional';
     if (escolha === '2') return 'qualidade';
-    if (escolha === '3') return 'todos';
-    console.log('Opção inválida. Digite 1, 2 ou 3.\n');
+    if (escolha === '3') return 'retencao';
+    if (escolha === '4') return 'roteiro';
+    if (escolha === '5') return 'todos';
+    console.log('Opção inválida. Digite 1, 2, 3, 4 ou 5.\n');
   }
 }
 

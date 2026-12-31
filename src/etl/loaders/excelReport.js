@@ -18,7 +18,8 @@ async function gerarPainelExcel(
   dadosOperacional,
   caminhoSaida,
   metaTmo = 430,
-  dadosQualidade = []
+  dadosQualidade = [],
+  dadosOrby = []
 ) {
   const dir = path.dirname(caminhoSaida);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -182,17 +183,53 @@ async function gerarPainelExcel(
   ];
 
   // ================= ABA 3: ORBY =================
-  const wsOrby = workbook.addWorksheet('Orby');
+  const wsOrby = workbook.addWorksheet('Orby', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
   const hOrby = wsOrby.addRow([
-    'Matrícula', 'Colaborador', 'Retenção', 'Roteiro Indevido', 'Aderência Agente de Contas', 'Não Finalizadas',
+    'Matrícula',
+    'Colaborador',
+    'Retenção',
+    'Roteiro Indevido',
+    'Aderência Agente de Contas',
+    'Não Finalizadas',
   ]);
+  hOrby.height = 24;
   hOrby.eachCell((cell) => {
     cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F5597' } };
-    cell.alignment = { horizontal: 'center' };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
   });
+
+  dadosOrby.forEach((d) => {
+    const row = wsOrby.addRow([
+      d.matricula,
+      d.nome,
+      d.retencao,
+      d.roteiroIndevido,
+      d.aderenciaAgenteContas,
+      d.naoFinalizadas,
+    ]);
+    row.getCell(1).alignment = { horizontal: 'center' };
+    row.getCell(3).alignment = { horizontal: 'center' };
+    if (typeof d.retencao === 'number') {
+      row.getCell(3).numFmt = '0.00%';
+    }
+    if (typeof d.roteiroIndevido === 'number') {
+      row.getCell(4).numFmt = '0.00%';
+    }
+    row.getCell(4).alignment = { horizontal: 'center' };
+    row.getCell(5).alignment = { horizontal: 'center' };
+    row.getCell(6).alignment = { horizontal: 'center' };
+  });
+
   wsOrby.columns = [
-    { width: 12 }, { width: 38 }, { width: 14 }, { width: 18 }, { width: 26 }, { width: 18 },
+    { width: 12 },
+    { width: 38 },
+    { width: 14 },
+    { width: 18 },
+    { width: 26 },
+    { width: 18 },
   ];
 
   await workbook.xlsx.writeFile(caminhoSaida);

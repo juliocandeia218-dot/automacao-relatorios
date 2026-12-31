@@ -1,6 +1,7 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
+const readline = require('readline');
 const { iniciarSessao } = require('./collector/operacionalCollector');
 
 const RELATORIOS = {
@@ -12,10 +13,13 @@ const RELATORIOS = {
     nome: 'Dashboard Qualidade',
     url: 'https://contactcenter6.aec.com.br/Orbi/modulo-relatorios/visualizar/operacional-tim-dashboard-qualidade-powerbi',
   },
+  '3': {
+    nome: 'Tim Retenção / Roteiro Indevido',
+    url: 'https://contactcenter6.aec.com.br/Orbi/modulo-relatorios/visualizar/empresarial-qualidade-tim-tim-retencao-powerbi',
+  },
 };
 
 function perguntar(texto) {
-  const readline = require('readline');
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => {
     rl.question(texto, (resp) => {
@@ -29,18 +33,22 @@ async function inspecionarFrame(contexto, label) {
   const dados = await contexto.evaluate(() => {
     const limpar = (t) => (t || '').replace(/\s+/g, ' ').trim();
 
-    // 1. Botões e elementos de ação (ex: + Filtros, CLOSE, abas, menus)
+    // 1. Botões e elementos de ação (com coordenadas x, y, w, h)
     const botoes = Array.from(
       document.querySelectorAll('button, [role="button"], div.visual-actionButton, a')
     )
       .filter((el) => el.offsetParent !== null)
-      .map((el) => ({
-        tag: el.tagName,
-        texto: limpar(el.innerText || el.textContent).slice(0, 50) || '-',
-        ariaLabel: el.getAttribute('aria-label') || '-',
-        title: el.getAttribute('title') || '-',
-        classe: (el.className || '').toString().slice(0, 40) || '-',
-      }))
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          tag: el.tagName,
+          texto: limpar(el.innerText || el.textContent).slice(0, 50) || '-',
+          ariaLabel: el.getAttribute('aria-label') || '-',
+          title: el.getAttribute('title') || '-',
+          classe: (el.className || '').toString().slice(0, 40) || '-',
+          pos: `x=${Math.round(r.x)}, y=${Math.round(r.y)}, w=${Math.round(r.width)}, h=${Math.round(r.height)}`,
+        };
+      })
       .filter((b) => b.texto !== '-' || b.ariaLabel !== '-' || b.title !== '-');
 
     // 2. Filtros / Slicers
@@ -84,7 +92,7 @@ async function inspecionarFrame(contexto, label) {
   linhasLog.push(`\n--- BOTÕES / AÇÕES (${dados.botoes.length}) ---`);
   dados.botoes.forEach((b, i) => {
     linhasLog.push(
-      `[${i}] <${b.tag}> texto="${b.texto}" | aria="${b.ariaLabel}" | title="${b.title}" | class="${b.classe}"`
+      `[${i}] <${b.tag}> texto="${b.texto}" | aria="${b.ariaLabel}" | title="${b.title}" | ${b.pos} | class="${b.classe}"`
     );
   });
 
@@ -114,7 +122,8 @@ async function main() {
   console.log('======================================================');
   console.log('  [1] Operacional');
   console.log('  [2] Dashboard Qualidade');
-  console.log('  [3] Digitar outra URL');
+  console.log('  [3] Tim Retenção / Roteiro Indevido');
+  console.log('  [4] Digitar outra URL');
   console.log('======================================================\n');
 
   const opcao = await perguntar('Qual relatório deseja inspecionar? ');
@@ -134,16 +143,13 @@ async function main() {
     await page.waitForSelector('iframe[src*="reportEmbed"]', { timeout: 25000 }).catch(() => {});
     await page.waitForTimeout(7000);
 
-    // Opcional: permite você clicar em algo manualmente (ex.: + Filtros) antes de tirar o "raio-X"
     await perguntar(
       '\n>>> Se quiser, clique manualmente em algum botão/filtro no Chrome agora.\n>>> Quando a tela estiver pronta para leitura, pressione ENTER aqui no terminal...'
     );
 
     const saidas = [];
-    // Inspeciona a página principal
     saidas.push(await inspecionarFrame(page, 'PÁGINA PRINCIPAL'));
 
-    // Inspeciona o iframe do Power BI (se existir)
     const pbiFrame = page
       .frames()
       .find((f) => f.url().includes('app.powerbi.com/reportEmbed'));
@@ -155,11 +161,8 @@ async function main() {
     }
 
     const relatorioCompleto = saidas.join('\n\n');
-
-    // Mostra no terminal
     console.log(relatorioCompleto);
 
-    // Salva em arquivo para facilitar busca com Ctrl+F no VS Code
     const pastaTmp = path.resolve('./tmp');
     if (!fs.existsSync(pastaTmp)) fs.mkdirSync(pastaTmp, { recursive: true });
     const caminhoTxt = path.join(pastaTmp, 'inspecao.txt');
