@@ -1,7 +1,6 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
-
 const { escolherSupervisor, escolherRelatorio } = require('./collector/cliMenu');
 const {
   carregarSupervisoresCache,
@@ -18,38 +17,59 @@ const {
 } = require('./collector/qualidadeCollector');
 const {
   abrirTimRetencao,
-  irParaSubRelatorioRetencaoOperacional,
+  irParaSubRelatorioOperacional,
   selecionarSupervisorRetencao,
   rolarEExportarTabelaRetencao,
 } = require('./collector/retencaoCollector');
 const {
-  abrirPainelRoteiro,
   irParaRoteiroOperacional,
   selecionarSupervisorRoteiro,
-  exportarTabelaRoteiro,
+  rolarEExportarTabelaRoteiro,
 } = require('./collector/roteiroCollector');
+const {
+  abrirRelatorioBlueSix,
+  irParaAderenciaVisaoAeC,
+  selecionarSupervisorAderencia,
+  expandirEExportarAderencia,
+} = require('./collector/aderenciaCollector');
 
 const { processarOperacional } = require('./etl/transformers/operacional');
 const { processarQualidade } = require('./etl/transformers/qualidade');
 const { processarRetencao } = require('./etl/transformers/retencao');
 const { processarRoteiro } = require('./etl/transformers/roteiro');
+const { processarAderencia } = require('./etl/transformers/aderencia');
 const { gerarPainelExcel } = require('./etl/loaders/excelReport');
+
+const DOWNLOAD_DIR = path.resolve('./tmp/downloads');
+const ESTADO_PATH = path.resolve('./tmp/estado_coleta.json');
+
+function carregarEstado() {
+  if (!fs.existsSync(ESTADO_PATH)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(ESTADO_PATH, 'utf-8'));
+  } catch {
+    return {};
+  }
+}
+
+function salvarEstado(estado) {
+  const dir = path.dirname(ESTADO_PATH);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(ESTADO_PATH, JSON.stringify(estado, null, 2), 'utf-8');
+}
+
+function normalizarNome(nome) {
+  return String(nome || '').trim().toUpperCase();
+}
 
 async function main() {
   const outputPainel = process.env.OUTPUT_PAINEL || './output/painel_executivo.xlsx';
   const metaTmo = Number(process.env.META_TMO || 430);
 
-  const inputOperacionalPadrao = path.resolve(
-    process.env.INPUT_OPERACIONAL || './tmp/downloads/operacional.xlsx'
-  );
-  const inputQualidadePadrao = path.resolve('./tmp/downloads/qualidade.xlsx');
-  const inputRetencaoPadrao = path.resolve('./tmp/downloads/retencao.xlsx');
-  const inputRoteiroPadrao = path.resolve('./tmp/downloads/roteiro.xlsx');
-
   // 1. Pergunta QUAL relatório atualizar
   const relatorioEscolhido = await escolherRelatorio();
 
-  // 2. Lê o cache e pergunta QUAL supervisor
+  // 2. Pergunta QUAL supervisor
   const supervisores = carregarSupervisoresCache();
   let escolha;
 
@@ -60,12 +80,16 @@ async function main() {
     escolha = { acao: 'atualizar' };
   }
 
-  // 3. Abre o Chrome UMA única vez e executa o módulo selecionado
+  // 3. Abre o Chrome UMA única vez e executa apenas o que foi pedido
   const { browser, page } = await iniciarSessao();
-  let caminhoOperacional = null;
-  let caminhoQualidade = null;
-  let caminhoRetencao = null;
-  let caminhoRoteiro = null;
+  const arquivos = {
+    operacional: path.join(DOWNLOAD_DIR, 'operacional.xlsx'),
+    qualidade: path.join(DOWNLOAD_DIR, 'qualidade.xlsx'),
+    retencao: path.join(DOWNLOAD_DIR, 'retencao.xlsx'),
+    roteiro: path.join(DOWNLOAD_DIR, 'roteiro.xlsx'),
+    aderencia: path.join(DOWNLOAD_DIR, 'aderencia.xlsx'),
+  };
+  const atualizadosAgora = new Set();
 
   try {
     if (escolha.acao === 'atualizar') {
@@ -75,103 +99,133 @@ async function main() {
       return;
     }
 
-    // --- Módulo Operacional ---
     if (relatorioEscolhido === 'operacional' || relatorioEscolhido === 'todos') {
       await abrirRelatorioOperacional(page);
       const ok = await selecionarSupervisor(page, escolha.nome);
-      if (!ok) {
-        throw new Error(`Não foi possível selecionar o supervisor no Operacional: ${escolha.nome}`);
-      }
-      caminhoOperacional = await irParaHierarquiaEBaixarOperacional(page);
+      if (!ok) throw new Error(`Não foi possível selecionar o supervisor no Operacional: ${escolha.nome}`);
+      await irParaHierarquiaEBaixarOperacional(page);
+      atualizadosAgora.add('operacional');
     }
 
-    // --- Módulo Dashboard Qualidade ---
     if (relatorioEscolhido === 'qualidade' || relatorioEscolhido === 'todos') {
       await abrirDashboardQualidade(page);
       await selecionarSupervisorQualidade(page, escolha.nome);
-      caminhoQualidade = await selecionarIndicadoresEExportarQualidade(page);
+      await selecionarIndicadoresEExportarQualidade(page);
+      atualizadosAgora.add('qualidade');
     }
 
-    // --- Módulo Retenção (Orby) ---
     if (relatorioEscolhido === 'retencao' || relatorioEscolhido === 'todos') {
       await abrirTimRetencao(page);
-      await irParaSubRelatorioRetencaoOperacional(page);
-      const okRet = await selecionarSupervisorRetencao(page, escolha.nome);
-      if (okRet) {
-        caminhoRetencao = await rolarEExportarTabelaRetencao(page);
-      }
+      await irParaSubRelatorioOperacional(page);
+      await selecionarSupervisorRetencao(page, escolha.nome);
+      await rolarEExportarTabelaRetencao(page);
+      atualizadosAgora.add('retencao');
     }
 
-    // --- Módulo Roteiro Indevido (Orby) ---
     if (relatorioEscolhido === 'roteiro' || relatorioEscolhido === 'todos') {
       if (relatorioEscolhido !== 'todos') {
-        await abrirPainelRoteiro(page);
+        await abrirTimRetencao(page);
       }
       await irParaRoteiroOperacional(page);
-      const okRot = await selecionarSupervisorRoteiro(page, escolha.nome);
-      if (okRot) {
-        caminhoRoteiro = await exportarTabelaRoteiro(page);
-      }
+      await selecionarSupervisorRoteiro(page, escolha.nome);
+      await rolarEExportarTabelaRoteiro(page);
+      atualizadosAgora.add('roteiro');
+    }
+
+    if (relatorioEscolhido === 'aderencia' || relatorioEscolhido === 'todos') {
+      await abrirRelatorioBlueSix(page);
+      await irParaAderenciaVisaoAeC(page);
+      await selecionarSupervisorAderencia(page, escolha.nome);
+      await expandirEExportarAderencia(page);
+      atualizadosAgora.add('aderencia');
     }
   } finally {
     await browser.close();
     console.log('[LOG] Navegador encerrado.');
   }
 
-  // 4. ETL: Processa as bases baixadas e gera o painel_executivo.xlsx UMA única vez
-  const arquivoOpParaLer = caminhoOperacional || inputOperacionalPadrao;
+  // 4. Atualiza o estado do supervisor por arquivo e limpa dados de OUTROS supervisores
+  const estado = carregarEstado();
+  const supAtual = normalizarNome(escolha.nome);
+
+  // Marca os arquivos recém-baixados com o supervisor atual
+  atualizadosAgora.forEach((chave) => {
+    estado[chave] = supAtual;
+  });
+
+  // Se algum arquivo antigo for de OUTRO supervisor, descarta para não misturar equipes
+  Object.keys(arquivos).forEach((chave) => {
+    if (!atualizadosAgora.has(chave) && estado[chave] && estado[chave] !== supAtual) {
+      console.log(`[LOG] Removendo "${chave}" antigo (era de outro supervisor: ${estado[chave]}).`);
+      if (fs.existsSync(arquivos[chave])) {
+        fs.unlinkSync(arquivos[chave]);
+      }
+      delete estado[chave];
+    }
+  });
+
+  salvarEstado(estado);
+
+  // 5. ETL: processa APENAS os arquivos válidos do supervisor atual
   let dadosOperacional = [];
-  if (fs.existsSync(arquivoOpParaLer)) {
-    console.log(`\n[LOG] Processando dados do Operacional: ${arquivoOpParaLer}`);
-    dadosOperacional = processarOperacional(arquivoOpParaLer, { tmo: metaTmo });
+  if (fs.existsSync(arquivos.operacional) && estado.operacional === supAtual) {
+    console.log(`\n[LOG] Processando dados do Operacional: ${arquivos.operacional}`);
+    dadosOperacional = processarOperacional(arquivos.operacional, { tmo: metaTmo });
     console.log(`[LOG] ${dadosOperacional.length} operador(es) do Operacional processado(s).`);
   }
 
-  const arquivoQualParaLer = caminhoQualidade || inputQualidadePadrao;
   let dadosQualidade = [];
-  if (fs.existsSync(arquivoQualParaLer)) {
-    console.log(`[LOG] Processando dados de Qualidade: ${arquivoQualParaLer}`);
-    dadosQualidade = processarQualidade(arquivoQualParaLer, dadosOperacional, {
-      desconexao: 0.012,
-      nps: 0.43,
-      transferencia: 0.80,
-    });
+  if (fs.existsSync(arquivos.qualidade) && estado.qualidade === supAtual) {
+    console.log(`[LOG] Processando dados de Qualidade: ${arquivos.qualidade}`);
+    dadosQualidade = processarQualidade(arquivos.qualidade, dadosOperacional);
     console.log(`[LOG] ${dadosQualidade.length} operador(es) de Qualidade processado(s).`);
   }
 
-  const arquivoRetParaLer = caminhoRetencao || inputRetencaoPadrao;
   let dadosOrby = [];
-  if (fs.existsSync(arquivoRetParaLer)) {
-    console.log(`[LOG] Processando dados de Retenção (Orby): ${arquivoRetParaLer}`);
-    dadosOrby = processarRetencao(arquivoRetParaLer, dadosOperacional);
-    console.log(`[LOG] ${dadosOrby.length} operador(es) de Retenção processado(s).`);
+  const mapaOrby = new Map();
+
+  function garantirOperadorOrby(matricula, nome) {
+    const k = normalizarNome(nome);
+    if (!mapaOrby.has(k)) {
+      const novo = {
+        matricula: matricula || '-',
+        nome,
+        retencao: null,
+        roteiroIndevido: null,
+        aderenciaAgenteContas: null,
+        naoFinalizadas: null,
+      };
+      mapaOrby.set(k, novo);
+      dadosOrby.push(novo);
+    }
+    return mapaOrby.get(k);
   }
 
-  const arquivoRoteiroParaLer = caminhoRoteiro || inputRoteiroPadrao;
-  if (fs.existsSync(arquivoRoteiroParaLer)) {
-    console.log(`[LOG] Processando dados de Roteiro Indevido (Orby): ${arquivoRoteiroParaLer}`);
-    const dadosRoteiro = processarRoteiro(arquivoRoteiroParaLer, dadosOperacional);
-    console.log(`[LOG] ${dadosRoteiro.length} operador(es) de Roteiro Indevido processado(s).`);
-
-    const mapaOrby = new Map();
-    dadosOrby.forEach((item) => {
-      mapaOrby.set(item.nome.toUpperCase().trim(), item);
+  if (fs.existsSync(arquivos.retencao) && estado.retencao === supAtual) {
+    console.log(`[LOG] Processando dados de Retenção (Orby): ${arquivos.retencao}`);
+    const dadosRetencao = processarRetencao(arquivos.retencao, dadosOperacional);
+    console.log(`[LOG] ${dadosRetencao.length} operador(es) de Retenção processado(s).`);
+    dadosRetencao.forEach((item) => {
+      garantirOperadorOrby(item.matricula, item.nome).retencao = item.retencao;
     });
+  }
 
-    dadosRoteiro.forEach((rot) => {
-      const chave = rot.nome.toUpperCase().trim();
-      if (mapaOrby.has(chave)) {
-        mapaOrby.get(chave).roteiroIndevido = rot.roteiroIndevido;
-      } else {
-        dadosOrby.push({
-          matricula: rot.matricula,
-          nome: rot.nome,
-          retencao: null,
-          roteiroIndevido: rot.roteiroIndevido,
-          aderenciaAgenteContas: null,
-          naoFinalizadas: null,
-        });
-      }
+  if (fs.existsSync(arquivos.roteiro) && estado.roteiro === supAtual) {
+    console.log(`[LOG] Processando dados de Roteiro Indevido (Orby): ${arquivos.roteiro}`);
+    const dadosRoteiro = processarRoteiro(arquivos.roteiro, dadosOperacional);
+    console.log(`[LOG] ${dadosRoteiro.length} operador(es) de Roteiro Indevido processado(s).`);
+    dadosRoteiro.forEach((item) => {
+      garantirOperadorOrby(item.matricula, item.nome).roteiroIndevido = item.roteiroIndevido;
+    });
+  }
+
+  if (fs.existsSync(arquivos.aderencia) && estado.aderencia === supAtual) {
+    console.log(`[LOG] Processando dados de Aderência Agente de Contas (Orby): ${arquivos.aderencia}`);
+    const dadosAderencia = processarAderencia(arquivos.aderencia, dadosOperacional);
+    console.log(`[LOG] ${dadosAderencia.length} operador(es) de Aderência processado(s).`);
+    dadosAderencia.forEach((item) => {
+      garantirOperadorOrby(item.matricula, item.nome).aderenciaAgenteContas =
+        item.aderenciaAgenteContas;
     });
   }
 
@@ -182,10 +236,6 @@ async function main() {
     dadosQualidade,
     dadosOrby
   );
-
-  console.log('[LOG] Finalizando gravação e formatação do painel...');
-  await new Promise((resolve) => setTimeout(resolve, 3000));
-  console.log(`[LOG] Tudo pronto! Pode abrir: ${path.resolve(outputPainel)}`);
 }
 
 main().catch((err) => {
