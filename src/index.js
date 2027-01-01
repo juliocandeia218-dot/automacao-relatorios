@@ -17,14 +17,14 @@ const {
 } = require('./collector/qualidadeCollector');
 const {
   abrirTimRetencao,
-  irParaSubRelatorioOperacional,
+  irParaSubRelatorioRetencaoOperacional,
   selecionarSupervisorRetencao,
   rolarEExportarTabelaRetencao,
 } = require('./collector/retencaoCollector');
 const {
   irParaRoteiroOperacional,
   selecionarSupervisorRoteiro,
-  rolarEExportarTabelaRoteiro,
+  exportarTabelaRoteiro,
 } = require('./collector/roteiroCollector');
 const {
   abrirRelatorioBlueSix,
@@ -125,7 +125,7 @@ async function main() {
 
     if (relatorioEscolhido === 'retencao' || relatorioEscolhido === 'todos') {
       await abrirTimRetencao(page);
-      await irParaSubRelatorioOperacional(page);
+      await irParaSubRelatorioRetencaoOperacional(page);
       await selecionarSupervisorRetencao(page, escolha.nome);
       await rolarEExportarTabelaRetencao(page);
       atualizadosAgora.add('retencao');
@@ -137,10 +137,9 @@ async function main() {
       }
       await irParaRoteiroOperacional(page);
       await selecionarSupervisorRoteiro(page, escolha.nome);
-      await rolarEExportarTabelaRoteiro(page);
+      await exportarTabelaRoteiro(page);
       atualizadosAgora.add('roteiro');
     }
-
     if (relatorioEscolhido === 'aderencia' || relatorioEscolhido === 'todos') {
       await abrirRelatorioBlueSix(page);
       await irParaAderenciaVisaoAeC(page);

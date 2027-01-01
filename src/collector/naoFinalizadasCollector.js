@@ -33,35 +33,51 @@ async function irParaNaoAtendidasVisaoOperacional(page) {
 
   console.log('[LOG] Entrando em "Não Atendidas - Visão Operacional"...');
 
-  const clicouViaDom = await pbiFrame.evaluate(() => {
-    const candidatos = Array.from(
-      document.querySelectorAll('div.small-multiples-grid-cell-content, [role="button"], button, span')
-    );
-    const alvo = candidatos.find((el) =>
-      /N[ãa]o\s+Atendidas[\s-]*Vis[ãa]o\s+Operacional/i.test(
-        (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim()
-      )
-    );
-    if (!alvo) return false;
-    alvo.scrollIntoView({ block: 'center' });
-    alvo.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    alvo.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-    alvo.click();
-    return true;
-  });
+  const btnSub = pbiFrame
+    .locator('div.small-multiples-grid-cell-content, [role="button"], button')
+    .filter({ hasText: /N[ãa]o\s+Atendidas[\s-]*Vis[ãa]o\s+Operacional/i })
+    .first();
 
-  if (!clicouViaDom) {
-    const btnSub = pbiFrame
-      .locator('div.small-multiples-grid-cell-content, [role="button"]')
-      .filter({ hasText: /N[ãa]o\s+Atendidas[\s-]*Vis[ãa]o\s+Operacional/i })
-      .first();
-    await btnSub.waitFor({ state: 'visible', timeout: 25000 });
-    await btnSub.scrollIntoViewIfNeeded();
-    await btnSub.click({ force: true });
+  await btnSub.waitFor({ state: 'visible', timeout: 25000 });
+  await btnSub.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+
+  let abriu = false;
+  for (let tentativa = 1; tentativa <= 3; tentativa++) {
+    const box = await btnSub.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.waitForTimeout(200);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    } else {
+      await btnSub.click({ force: true });
+    }
+
+    await page.waitForTimeout(3500);
+
+    // Confirma que a tela "LIGAÇÕES NÃO ATENDIMENTO" apareceu (e não estamos mais em Aderência)
+    const naTelaCerta = await pbiFrame
+      .getByText(/LIGAÇÕES NÃO ATENDIMENTO|Distribuição de Quartil/i)
+      .first()
+      .isVisible()
+      .catch(() => false);
+
+    if (naTelaCerta) {
+      abriu = true;
+      break;
+    }
+
+    console.log(`[AVISO] Tentativa ${tentativa} não trocou para "Não Atendidas". Tentando novamente...`);
   }
 
-  await page.waitForTimeout(4500);
-  console.log('[LOG] Subrelatório "Não Atendidas - Visão Operacional" aberto! Seguindo para o filtro...');
+  if (!abriu) {
+    throw new Error(
+      'Não foi possível abrir "Não Atendidas - Visão Operacional". A tela continuou em "Aderência".'
+    );
+  }
+
+  await page.waitForTimeout(2000);
+  console.log('[LOG] Subrelatório "Não Atendidas - Visão Operacional" aberto com sucesso!');
 }
 
 async function selecionarSupervisorNaoFinalizadas(page, nomeSupervisor) {
@@ -72,46 +88,66 @@ async function selecionarSupervisorNaoFinalizadas(page, nomeSupervisor) {
 
   console.log(`[LOG] Selecionando supervisor em Não Finalizadas: ${nomeSupervisor}`);
 
-  const slicerSupervisor = pbiFrame
-    .locator('div.slicer-container, div.visual-slicer')
-    .filter({ hasText: /^Supervisor\b/i })
+  // 1. Localiza o combobox de Supervisor (aria-label="SUPERVISOR" ou container com texto Supervisor)
+  const comboboxSupervisor = pbiFrame
+    .locator('[role="combobox"][aria-label*="SUPERVISOR" i], div.slicer-container:has-text("Supervisor") div.slicer-restatement, div.slicer-container:has-text("Supervisor") div.slicer-dropdown-menu')
     .first();
 
-  await slicerSupervisor.waitFor({ state: 'visible', timeout: 30000 });
+  await comboboxSupervisor.waitFor({ state: 'visible', timeout: 30000 });
 
-  const dropdownBtn = slicerSupervisor
-    .locator('div.slicer-restatement, div.slicer-dropdown-menu, i.dropdown-chevron')
-    .first();
-
-  if ((await dropdownBtn.count()) > 0) {
-    await dropdownBtn.click({ force: true });
-  } else {
-    await slicerSupervisor.click({ force: true });
-  }
-  await page.waitForTimeout(1500);
-
+  // 2. Tenta abrir o dropdown até 3 vezes, aguardando o popup ficar visível
   const popup = pbiFrame.locator('div.slicer-dropdown-popup:visible').last();
-  await popup.waitFor({ state: 'visible', timeout: 10000 });
+  let popupAberto = false;
 
+  for (let tentativa = 1; tentativa <= 3; tentativa++) {
+    await comboboxSupervisor.click({ force: true });
+    popupAberto = await popup
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+
+    if (popupAberto) break;
+
+    console.log(`[AVISO] Tentativa ${tentativa}: popup de Supervisor não abriu. Tentando novamente...`);
+    await page.waitForTimeout(1000);
+  }
+
+  if (!popupAberto) {
+    throw new Error('Não foi possível abrir o dropdown de Supervisor em "Não Atendidas".');
+  }
+
+  // 3. Pesquisa o nome no campo de busca (se houver)
   const campoBusca = popup.locator('input.searchInput:visible').first();
   if ((await campoBusca.count()) > 0) {
+    console.log('[LOG] Digitando no campo de pesquisa do filtro...');
     await campoBusca.click();
     await campoBusca.fill('');
     await campoBusca.pressSequentially(nomeSupervisor, { delay: 30 });
     await page.waitForTimeout(2000);
   }
 
-  const opcao = popup
-    .locator('div.slicerItemContainer')
-    .filter({
-      hasText: new RegExp(
-        nomeSupervisor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-        'i'
-      ),
-    })
-    .first();
+  const regexNome = new RegExp(
+    nomeSupervisor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+    'i'
+  );
 
-  if ((await opcao.count()) > 0 && (await opcao.isVisible())) {
+  // 4. Seleciona o supervisor (com fallback de rolagem se não tiver barra de busca)
+  let opcao = popup.locator('div.slicerItemContainer').filter({ hasText: regexNome }).first();
+
+  if ((await opcao.count()) === 0 || !(await opcao.isVisible().catch(() => false))) {
+    const box = await popup.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    }
+    for (let i = 0; i < 40; i++) {
+      opcao = popup.locator('div.slicerItemContainer').filter({ hasText: regexNome }).first();
+      if ((await opcao.count()) > 0 && (await opcao.isVisible().catch(() => false))) break;
+      await page.mouse.wheel(0, 200);
+      await page.waitForTimeout(250);
+    }
+  }
+
+  if ((await opcao.count()) > 0 && (await opcao.isVisible().catch(() => false))) {
     await opcao.click();
     await page.waitForTimeout(2500);
     await page.keyboard.press('Escape');
