@@ -33,12 +33,20 @@ const {
   expandirEExportarAderencia,
 } = require('./collector/aderenciaCollector');
 
+const {
+  abrirBlueSixParaNaoFinalizadas,
+  irParaNaoAtendidasVisaoOperacional,
+  selecionarSupervisorNaoFinalizadas,
+  expandirEExportarNaoFinalizadas,
+} = require('./collector/naoFinalizadasCollector');
+
 const { processarOperacional } = require('./etl/transformers/operacional');
 const { processarQualidade } = require('./etl/transformers/qualidade');
 const { processarRetencao } = require('./etl/transformers/retencao');
 const { processarRoteiro } = require('./etl/transformers/roteiro');
 const { processarAderencia } = require('./etl/transformers/aderencia');
 const { gerarPainelExcel } = require('./etl/loaders/excelReport');
+const { processarNaoFinalizadas } = require('./etl/transformers/naoFinalizadas');
 
 const DOWNLOAD_DIR = path.resolve('./tmp/downloads');
 const ESTADO_PATH = path.resolve('./tmp/estado_coleta.json');
@@ -88,6 +96,7 @@ async function main() {
     retencao: path.join(DOWNLOAD_DIR, 'retencao.xlsx'),
     roteiro: path.join(DOWNLOAD_DIR, 'roteiro.xlsx'),
     aderencia: path.join(DOWNLOAD_DIR, 'aderencia.xlsx'),
+    naoFinalizadas: path.join(DOWNLOAD_DIR, 'nao_finalizadas.xlsx'),
   };
   const atualizadosAgora = new Set();
 
@@ -138,6 +147,16 @@ async function main() {
       await selecionarSupervisorAderencia(page, escolha.nome);
       await expandirEExportarAderencia(page);
       atualizadosAgora.add('aderencia');
+    }
+
+    if (relatorioEscolhido === 'naoFinalizadas' || relatorioEscolhido === 'todos') {
+      await abrirBlueSixParaNaoFinalizadas(page);
+      await irParaNaoAtendidasVisaoOperacional(page);
+      const okNf = await selecionarSupervisorNaoFinalizadas(page, escolha.nome);
+      if (okNf) {
+        await expandirEExportarNaoFinalizadas(page);
+        atualizadosAgora.add('naoFinalizadas');
+      }
     }
   } finally {
     await browser.close();
@@ -226,6 +245,14 @@ async function main() {
     dadosAderencia.forEach((item) => {
       garantirOperadorOrby(item.matricula, item.nome).aderenciaAgenteContas =
         item.aderenciaAgenteContas;
+    });
+  }
+  if (fs.existsSync(arquivos.naoFinalizadas) && estado.naoFinalizadas === supAtual) {
+    console.log(`[LOG] Processando dados de Não Finalizadas (Orby): ${arquivos.naoFinalizadas}`);
+    const dadosNf = processarNaoFinalizadas(arquivos.naoFinalizadas, dadosOperacional);
+    console.log(`[LOG] ${dadosNf.length} operador(es) de Não Finalizadas processado(s).`);
+    dadosNf.forEach((item) => {
+      garantirOperadorOrby(item.matricula, item.nome).naoFinalizadas = item.naoFinalizadas;
     });
   }
 

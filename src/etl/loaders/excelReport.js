@@ -221,6 +221,9 @@ async function gerarPainelExcel(
     if (typeof d.aderenciaAgenteContas === 'number') {
       row.getCell(5).numFmt = '0.00%';
     } 
+    if (typeof d.naoFinalizadas === 'number') {
+      row.getCell(6).numFmt = '0.00%';
+    }
     row.getCell(4).alignment = { horizontal: 'center' };
     row.getCell(5).alignment = { horizontal: 'center' };
     row.getCell(6).alignment = { horizontal: 'center' };
