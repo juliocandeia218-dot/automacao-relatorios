@@ -31,36 +31,50 @@ async function irParaAderenciaVisaoAeC(page) {
 
   console.log('[LOG] Entrando em "Aderência_IA - Visão AeC"...');
 
-  // Clique nativo direto no DOM do iframe (ignora sobreposição visual)
-  const clicouViaDom = await pbiFrame.evaluate(() => {
-    const candidatos = Array.from(
-      document.querySelectorAll('div.small-multiples-grid-cell-content, [role="button"], button, span')
-    );
-    const alvo = candidatos.find((el) =>
-      /Ader[êe]ncia[\s_]*IA[\s-]*Vis[ãa]o\s*AeC/i.test(
-        (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim()
-      )
-    );
-    if (!alvo) return false;
-    alvo.scrollIntoView({ block: 'center' });
-    alvo.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    alvo.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-    alvo.click();
-    return true;
-  });
+  const btnSub = pbiFrame
+    .locator('div.small-multiples-grid-cell-content, [role="button"], button')
+    .filter({ hasText: /Ader[êe]ncia[\s_]*IA[\s-]*Vis[ãa]o\s*AeC/i })
+    .first();
 
-  if (!clicouViaDom) {
-    const btnSub = pbiFrame
-      .locator('div.small-multiples-grid-cell-content, [role="button"]')
-      .filter({ hasText: /Ader[êe]ncia[\s_]*IA[\s-]*Vis[ãa]o\s*AeC/i })
-      .first();
-    await btnSub.waitFor({ state: 'visible', timeout: 25000 });
-    await btnSub.scrollIntoViewIfNeeded();
-    await btnSub.click({ force: true });
+  await btnSub.waitFor({ state: 'visible', timeout: 25000 });
+  await btnSub.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+
+  let abriu = false;
+  for (let tentativa = 1; tentativa <= 3; tentativa++) {
+    const box = await btnSub.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.waitForTimeout(200);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    } else {
+      await btnSub.click({ force: true });
+    }
+
+    await page.waitForTimeout(3500);
+
+    const naTelaErrada = await pbiFrame
+      .getByText(/LIGAÇÕES NÃO ATENDIMENTO/i)
+      .first()
+      .isVisible()
+      .catch(() => false);
+
+    if (!naTelaErrada) {
+      abriu = true;
+      break;
+    }
+
+    console.log(`[AVISO] Tentativa ${tentativa} não trocou de tela ainda. Tentando novamente...`);
   }
 
-  await page.waitForTimeout(4500);
-  console.log('[LOG] Subrelatório "Aderência_IA - Visão AeC" aberto! Seguindo para o filtro...');
+  if (!abriu) {
+    throw new Error(
+      'Não foi possível abrir "Aderência_IA - Visão AeC". A tela continuou em "Não Atendidas".'
+    );
+  }
+
+  await page.waitForTimeout(2000);
+  console.log('[LOG] Subrelatório "Aderência_IA - Visão AeC" aberto com sucesso!');
 }
 
 async function selecionarSupervisorAderencia(page, nomeSupervisor) {
@@ -133,49 +147,97 @@ async function expandirEExportarAderencia(page) {
     fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
   }
 
-  console.log('[LOG] Rolando até a tabela da equipe em Aderência...');
-  const tabela = pbiFrame
-    .locator('div.visual-pivotTable, div.visual-tableEx')
-    .filter({ hasText: /Supervisor|Operador|Nome|Ader/i })
-    .last();
+  console.log('[LOG] Localizando o título "Matriz Operacional" (h3.preTextWithEllipsis)...');
 
-  await tabela.waitFor({ state: 'visible', timeout: 25000 });
-  await tabela.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(1200);
+  // 1. Localiza exatamente o heading "Matriz Operacional"
+  const tituloMatriz = pbiFrame
+    .locator('h3.preTextWithEllipsis, [role="heading"]')
+    .filter({ hasText: /^Matriz Operacional$/i })
+    .first();
 
-  // Expande a lista (+) caso esteja recolhida
-  console.log('[LOG] Verificando se a lista de colaboradores está expandida...');
-  const btnExpandir = tabela
-    .locator('i.pbi-glyph-plus, [aria-label*="Expandir" i], button.expandButton')
+  await tituloMatriz.waitFor({ state: 'visible', timeout: 25000 });
+  await tituloMatriz.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(800);
+
+  // 2. Sobe diretamente para o container da própria Matriz Operacional
+  const visualMatriz = tituloMatriz.locator(
+    'xpath=ancestor::div[contains(@class, "visualWrapper") or contains(@class, "visualContainer")][1]'
+  );
+
+  await visualMatriz.waitFor({ state: 'visible', timeout: 10000 });
+  await page.waitForTimeout(500);
+
+  // 3. Verifica se a equipe está recolhida (+) DENTRO da Matriz Operacional e expande
+  console.log('[LOG] Verificando se a equipe está expandida na Matriz Operacional...');
+  const btnExpandir = visualMatriz
+    .locator(
+      'i[aria-label="Recolhido"], [role="button"][aria-label="Recolhido"], i.pbi-glyph-explore-content-single, button.expandCollapseButton[aria-expanded="false"]'
+    )
     .first();
 
   if ((await btnExpandir.count()) > 0 && (await btnExpandir.isVisible().catch(() => false))) {
     console.log('[LOG] Lista recolhida (+) encontrada! Expandindo colaboradores...');
+    await btnExpandir.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
     await btnExpandir.click({ force: true });
     await page.waitForTimeout(2500);
+    await tituloMatriz.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    console.log('[LOG] Equipe expandida com sucesso!');
+  } else {
+    console.log('[LOG] Equipe já está expandida.');
   }
 
-  // Clica na tabela para habilitar os 3 pontinhos (...)
-  console.log('[LOG] Clicando na tabela para habilitar os 3 pontinhos (...)...');
-  const box = await tabela.boundingBox();
-  if (box) {
-    await page.mouse.move(box.x + box.width - 25, box.y + 15);
-    await page.waitForTimeout(1000);
-  }
-
-  const btnMaisOpcoes = tabela
-    .locator('button[aria-label*="Mais opções" i], button[title*="Mais opções" i], button.vcMenuBtn')
+  // 4. Dá um clique simples dentro da Matriz Operacional para focar e exibir os 3 pontinhos (...)
+  console.log('[LOG] Clicando na Matriz Operacional para exibir os 3 pontinhos (...)...');
+  const alvoFoco = visualMatriz
+    .locator('[role="columnheader"], [role="rowheader"], h3.preTextWithEllipsis')
     .first();
 
-  const alvoMenu =
-    (await btnMaisOpcoes.count()) > 0
-      ? btnMaisOpcoes
-      : pbiFrame
-          .locator('button[aria-label*="Mais opções" i], button[title*="Mais opções" i], button.vcMenuBtn')
-          .last();
+  if ((await alvoFoco.count()) > 0 && (await alvoFoco.isVisible().catch(() => false))) {
+    await alvoFoco.click();
+  } else {
+    await visualMatriz.click({ position: { x: 200, y: 40 } });
+  }
+  await page.waitForTimeout(1000);
 
-  console.log('[LOG] Clicando nos 3 pontinhos (...) da tabela...');
-  await alvoMenu.click();
+  // 5. Procura os 3 pontinhos (...) visíveis na mesma faixa vertical da Matriz Operacional
+  const seletorMaisOpcoes =
+    '[data-testid="visual-more-options-btn"], button[aria-label*="Mais opções" i], button[title*="Mais opções" i], button.vcMenuBtn';
+
+  const boxTitulo = await tituloMatriz.boundingBox();
+  let btnMaisOpcoes = null;
+
+  const candidatoInterno = visualMatriz.locator(seletorMaisOpcoes).first();
+  if (await candidatoInterno.isVisible().catch(() => false)) {
+    btnMaisOpcoes = candidatoInterno;
+  } else if (boxTitulo) {
+    const botoesVisiveis = pbiFrame.locator(seletorMaisOpcoes);
+    const total = await botoesVisiveis.count();
+    let maiorX = 250; // ignora barra lateral / CAPA
+
+    for (let i = 0; i < total; i++) {
+      const b = botoesVisiveis.nth(i);
+      if (!(await b.isVisible().catch(() => false))) continue;
+      const bBox = await b.boundingBox();
+      if (
+        bBox &&
+        bBox.y >= boxTitulo.y - 60 &&
+        bBox.y <= boxTitulo.y + 80 &&
+        bBox.x > maiorX
+      ) {
+        maiorX = bBox.x;
+        btnMaisOpcoes = b;
+      }
+    }
+  }
+
+  if (!btnMaisOpcoes) {
+    throw new Error('Botão de 3 pontinhos (...) não encontrado na faixa da Matriz Operacional.');
+  }
+
+  console.log('[LOG] Clicando nos 3 pontinhos (...) da Matriz Operacional...');
+  await btnMaisOpcoes.click();
   await page.waitForTimeout(1200);
 
   console.log('[LOG] Clicando em "Exportar dados"...');
