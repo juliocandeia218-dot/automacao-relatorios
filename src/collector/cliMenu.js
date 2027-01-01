@@ -51,19 +51,22 @@ async function escolherRelatorio() {
   console.log('  [3] Orby - Retenção');
   console.log('  [4] Orby - Roteiro Indevido');
   console.log('  [5] Orby - Aderência Agente de Contas');
-  console.log('  [6] TODOS os relatórios');
+  console.log('  [6] Orby - Não Finalizadas');
+  console.log('  [7] TODOS os relatórios');
   console.log('======================================================\n');
 
   while (true) {
-    const escolha = await perguntar('Digite a opção desejada (1 a 6): ');
+    const escolha = await perguntar('Digite a opção desejada (1 a 7): ');
     if (escolha === '1') return 'operacional';
     if (escolha === '2') return 'qualidade';
     if (escolha === '3') return 'retencao';
     if (escolha === '4') return 'roteiro';
     if (escolha === '5') return 'aderencia';
-    if (escolha === '6') return 'todos';
-    console.log('Opção inválida. Digite de 1 a 6.\n');
+    if (escolha === '6') return 'naoFinalizadas';
+    if (escolha === '7') return 'todos';
+    console.log('Opção inválida. Digite de 1 a 7.\n');
   }
 }
 
 module.exports = { escolherSupervisor, escolherRelatorio };
+
