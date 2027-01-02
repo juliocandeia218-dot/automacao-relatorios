@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { escolherSupervisor } = require('./collector/cliMenu');
+const { escolherSupervisor } = require('../src/collector/cliMenu');
 const {
   carregarSupervisoresCache,
   iniciarSessao,
@@ -7,7 +7,7 @@ const {
   extrairListaSupervisores,
   selecionarSupervisor,
   irParaHierarquiaEBaixarOperacional,
-} = require('./collector/operacionalCollector');
+} = require('../src/collector/operacionalCollector');
 
 async function main() {
   let supervisores = carregarSupervisoresCache();

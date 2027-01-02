@@ -1,12 +1,12 @@
 require('dotenv').config();
-const { escolherSupervisor } = require('./collector/cliMenu');
-const { carregarSupervisoresCache, iniciarSessao } = require('./collector/operacionalCollector');
+const { escolherSupervisor } = require('../src/collector/cliMenu');
+const { carregarSupervisoresCache, iniciarSessao } = require('../src/collector/operacionalCollector');
 const {
   abrirRelatorioBlueSix,
   irParaAderenciaVisaoAeC,
   selecionarSupervisorAderencia,
   expandirEExportarAderencia,
-} = require('./collector/aderenciaCollector');
+} = require('../src/collector/aderenciaCollector');
 
 async function main() {
   const supervisores = carregarSupervisoresCache();

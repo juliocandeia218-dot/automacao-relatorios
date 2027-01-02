@@ -2,7 +2,7 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { iniciarSessao } = require('./collector/operacionalCollector');
+const { iniciarSessao } = require('../src/collector/operacionalCollector');
 
 const RELATORIOS = {
   '1': {
