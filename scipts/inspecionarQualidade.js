@@ -1,7 +1,7 @@
 require('dotenv').config();
 const readline = require('readline');
-const { iniciarSessao } = require('./collector/operacionalCollector');
-const { abrirDashboardQualidade } = require('./collector/qualidadeCollector');
+const { iniciarSessao } = require('../src/collector/operacionalCollector');
+const { abrirDashboardQualidade } = require('../src/collector/qualidadeCollector');
 
 function perguntar(texto) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });

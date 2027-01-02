@@ -1,21 +1,5 @@
 const XLSX = require('xlsx');
-
-function normalizarTexto(texto) {
-  return String(texto || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toUpperCase();
-}
-
-function extrairNumero(valor) {
-  if (valor === null || valor === undefined || valor === '') return null;
-  if (typeof valor === 'number') return valor;
-  const limpo = String(valor).replace('%', '').replace(',', '.').trim();
-  const num = Number(limpo);
-  return Number.isNaN(num) ? null : num;
-}
+const { normalizarTexto, extrairNumero } = require('../../utils/text');
 
 function processarAderencia(caminhoArquivo, dadosOperacional = []) {
   const wb = XLSX.readFile(caminhoArquivo);
