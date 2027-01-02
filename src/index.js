@@ -1,7 +1,7 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
-const { escolherSupervisor, escolherRelatorio } = require('./collector/cliMenu');
+const { escolherSupervisor, escolherRelatorio } = require('./cli/menu');
 const {
   carregarSupervisoresCache,
   iniciarSessao,
@@ -9,36 +9,36 @@ const {
   extrairListaSupervisores,
   selecionarSupervisor,
   irParaHierarquiaEBaixarOperacional,
-} = require('./collector/operacionalCollector');
+} = require('./collector/extractors/operacional/operacionalCollector');
 const {
   abrirDashboardQualidade,
   selecionarSupervisorQualidade,
   selecionarIndicadoresEExportarQualidade,
-} = require('./collector/qualidadeCollector');
+} = require('./collector/extractors/qualidade/qualidadeCollector');
 const {
   abrirTimRetencao,
   irParaSubRelatorioRetencaoOperacional,
   selecionarSupervisorRetencao,
   rolarEExportarTabelaRetencao,
-} = require('./collector/retencaoCollector');
+} = require('./collector/extractors/orbi/retencaoCollector');
 const {
   irParaRoteiroOperacional,
   selecionarSupervisorRoteiro,
   exportarTabelaRoteiro,
-} = require('./collector/roteiroCollector');
+} = require('./collector/extractors/orbi/roteiroCollector');
 const {
   abrirRelatorioBlueSix,
   irParaAderenciaVisaoAeC,
   selecionarSupervisorAderencia,
   expandirEExportarAderencia,
-} = require('./collector/aderenciaCollector');
+} = require('./collector/extractors/orbi/aderenciaCollector');
 
 const {
   abrirBlueSixParaNaoFinalizadas,
   irParaNaoAtendidasVisaoOperacional,
   selecionarSupervisorNaoFinalizadas,
   expandirEExportarNaoFinalizadas,
-} = require('./collector/naoFinalizadasCollector');
+} = require('./collector/extractors/orbi/naoFinalizadasCollector');
 
 const { processarOperacional } = require('./etl/transformers/operacional');
 const { processarQualidade } = require('./etl/transformers/qualidade');
